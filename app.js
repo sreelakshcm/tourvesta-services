@@ -109,6 +109,19 @@ app.get('/api/health', (req, res) => {
   });
 });
 
+app.get('/api/v1', (req, res) => {
+  res.status(200).json({
+    status: 'success',
+    message: 'Tourvesta API v1 is running.',
+    endpoints: {
+      users: '/api/v1/users',
+      tours: '/api/v1/tours',
+      reviews: '/api/v1/reviews',
+      auth: '/api/v1/auth',
+    },
+  });
+});
+
 // API ROUTES
 app.use('/api/v1/users', userRouter);
 app.use('/api/v1/tours', tourRouter);
