@@ -1,29 +1,87 @@
-/* eslint-disable no-console */
+﻿/* eslint-disable no-console */
 import mongoose from 'mongoose';
 import app from './app.js';
+
+// Vercel serverless handler.
+// On serverless we must NOT call app.listen() and we must NOT hold a persistent
+// MongoDB connection across invocations. We lazily connect on first request and
+// cache the connection for warm invocations.
+
+let cachedConnection = null;
+
+async function connectDB() {
+  if (cachedConnection && mongoose.connection.readyState === 1) {
+    return cachedConnection;
+  }
+
+  if (!process.env.DATABASE || !process.env.DATABASE_PASSWORD) {
+    throw new Error(
+      'Missing DATABASE or DATABASE_PASSWORD environment variable.',
+    );
+  }
+
+  const DB_URI = process.env.DATABASE.replace(
+    '<DATABASE_PASSWORD>',
+    process.env.DATABASE_PASSWORD,
+  );
+
+  // Buffer commands until the connection is established so the very first
+  // invocation does not race against the connect() promise.
+  mongoose.set('strictQuery', true);
+  cachedConnection = mongoose
+    .connect(DB_URI, {
+      serverSelectionTimeoutMS: 10000,
+      bufferCommands: true,
+    })
+    .then(() => mongoose.connection);
+
+  await cachedConnection;
+  console.log('DB Connection Successful!');
+  return cachedConnection;
+}
+
 process.on('uncaughtException', (err) => {
   console.log(err.name, err.message);
   console.log('Uncaught Exception! 💥 Shutting Down...');
-  process.exit(1);
-});
-
-const DB_URI = process.env.DATABASE.replace(
-  '<DATABASE_PASSWORD>',
-  process.env.DATABASE_PASSWORD
-);
-
-mongoose.connect(DB_URI).then(() => console.log('DB Connection Successful!'));
-
-const port = process.env.PORT || 8000;
-
-const server = app.listen(port, () => {
-  console.log(`Server running on ${port}`);
 });
 
 process.on('unhandledRejection', (err) => {
-  console.log(err.name, err.message);
-  console.log('Unhandled Rejection! 💥 Shutting Down...');
-  server.close(() => {
-    process.exit(1);
-  });
+  console.log(err && err.name, err && err.message);
+  console.log('Unhandled Rejection! 💥');
 });
+
+// Export the Express app as the serverless function entry point.
+// `@vercel/node` will invoke this default export with (req, res).
+export default async function handler(req, res) {
+  try {
+    await connectDB();
+  } catch (err) {
+    console.error('DB connection failed:', err);
+    res.status(500).json({
+      status: 'error',
+      message: 'Database connection failed',
+    });
+    return;
+  }
+  return app(req, res);
+}
+
+// Allow running this file directly for local dev parity:
+// `node server.js` will start a normal HTTP server.
+const isMain =
+  typeof process !== 'undefined' &&
+  process.argv[1] &&
+  process.argv[1].endsWith('server.js');
+
+if (isMain) {
+  const port = process.env.PORT || 8000;
+  const server = app.listen(port, () => {
+    console.log(`Server running on ${port}`);
+  });
+
+  process.on('unhandledRejection', (err) => {
+    console.log(err && err.name, err && err.message);
+    console.log('Unhandled Rejection! 💥 Shutting Down...');
+    server.close(() => process.exit(1));
+  });
+}

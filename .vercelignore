@@ -1,0 +1,13 @@
+﻿node_modules
+.git
+.github
+.vscode
+.dev-data
+logs
+public/img
+config.env
+yarn.lock
+README.md
+LICENSE
+eslint.config.mjs
+.prettierrc
