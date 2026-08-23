@@ -68,8 +68,11 @@ export default (err, req, res, next) => {
   if (err.name === 'TokenExpiredError') error = handleJWTExpiredError();
 
   if (process.env.NODE_ENV === 'development') {
-    sendErrorDev(error, res);
-  } else if (process.env.NODE_ENV === 'production') {
-    sendErrorProd(error, res);
+    return sendErrorDev(error, res);
   }
+  // Default to production-style errors for both production and any
+  // environment where NODE_ENV is not explicitly 'development'. Falling
+  // through both branches (no `else if`) used to leave the response
+  // hanging, which surfaced as a 500 on Vercel.
+  return sendErrorProd(error, res);
 };

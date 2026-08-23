@@ -6,7 +6,7 @@ export const corsOptions = {
     if (allowedOrigins.indexOf(origin) !== -1 || !origin) {
       callback(null, true);
     } else {
-      callback(new AppError('Not allowed by CORS', 500));
+      callback(new AppError('Not allowed by CORS', 403));
     }
   },
   credentials: true,
