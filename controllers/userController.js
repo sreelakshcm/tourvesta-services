@@ -4,6 +4,9 @@ import catchAsync from '../utils/catchAsync.js';
 import factory from './handlerFactory.js';
 import multer from 'multer';
 import cloudinary from '../config/cloudinary.js';
+import crypto from 'crypto';
+import validator from 'validator';
+import RoleInvitation from '../models/roleInvitationModel.js';
 
 const filterPayload = (obj, ...allowedFields) => {
   const newObj = {};
@@ -17,6 +20,113 @@ const getAllUsers = factory.getAll(User);
 const getUser = factory.getOne(User);
 const updateUser = factory.updateOne(User);
 const deleteUser = factory.deleteOne(User);
+
+const applyForGuide = catchAsync(async (req, res, next) => {
+  if (req.user.role !== 'user') {
+    return next(new AppError('Only regular users can apply to become guides.', 400));
+  }
+
+  if (!['none', 'rejected'].includes(req.user.guideApplicationStatus)) {
+    return next(new AppError('Your guide application is already being processed or has been approved.', 409));
+  }
+
+  const message = typeof req.body.message === 'string' ? req.body.message.trim() : '';
+  const user = await User.findByIdAndUpdate(
+    req.user.id,
+    {
+      guideApplicationStatus: 'pending',
+      guideApplicationMessage: message || undefined,
+      guideApplicationSubmittedAt: new Date(),
+    },
+    { new: true, runValidators: true },
+  );
+
+  res.status(200).json({
+    status: 'success',
+    message: 'Your guide application has been submitted for review.',
+    data: { user },
+  });
+});
+
+const getGuideApplications = catchAsync(async (req, res) => {
+  const applications = await User.find({ guideApplicationStatus: 'pending' })
+    .select('name email photo guideApplicationMessage guideApplicationSubmittedAt')
+    .sort('-guideApplicationSubmittedAt');
+
+  res.status(200).json({
+    status: 'success',
+    results: applications.length,
+    data: applications,
+  });
+});
+
+const updateUserRole = catchAsync(async (req, res, next) => {
+  const allowedRoles = ['user', 'guide', 'lead-guide', 'admin'];
+  const { role, applicationStatus } = req.body;
+
+  if (!allowedRoles.includes(role)) {
+    return next(new AppError('Please provide a valid role.', 400));
+  }
+  if (req.user.id === req.params.id) {
+    return next(new AppError('You cannot change your own role.', 400));
+  }
+
+  const update = { role, roleChangedAt: new Date() };
+  if (applicationStatus) {
+    if (!['approved', 'rejected'].includes(applicationStatus)) {
+      return next(new AppError('Please provide a valid application status.', 400));
+    }
+    update.guideApplicationStatus = applicationStatus;
+  } else if (role === 'guide' || role === 'lead-guide') {
+    update.guideApplicationStatus = 'approved';
+  } else if (role === 'user') {
+    update.guideApplicationStatus = 'none';
+  }
+
+  const user = await User.findByIdAndUpdate(req.params.id, update, {
+    new: true,
+    runValidators: true,
+  });
+  if (!user) return next(new AppError('No user found with that ID.', 404));
+
+  res.status(200).json({
+    status: 'success',
+    message: 'User role updated successfully.',
+    data: { user },
+  });
+});
+
+const createRoleInvitation = catchAsync(async (req, res, next) => {
+  const { email, role } = req.body;
+  const normalizedEmail = typeof email === 'string' ? email.trim().toLowerCase() : '';
+  if (!validator.isEmail(normalizedEmail) || !['guide', 'lead-guide'].includes(role)) {
+    return next(new AppError('Provide an email and an invited guide role.', 400));
+  }
+
+  // Use the collection directly so inactive accounts are also detected; the
+  // unique email index would otherwise make a later invited signup fail.
+  const existingUser = await User.collection.findOne({ email: normalizedEmail });
+  if (existingUser) return next(new AppError('A user already exists with this email.', 409));
+
+  const rawToken = crypto.randomBytes(32).toString('hex');
+  const tokenHash = crypto.createHash('sha256').update(rawToken).digest('hex');
+  const invitation = await RoleInvitation.create({
+    email: normalizedEmail,
+    role,
+    tokenHash,
+    expiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
+    invitedBy: req.user.id,
+  });
+
+  const frontendUrl = process.env.FRONTEND_URL?.replace(/\/$/, '');
+  const signupUrl = frontendUrl ? `${frontendUrl}/auth?invite=${rawToken}` : undefined;
+
+  res.status(201).json({
+    status: 'success',
+    message: 'Role invitation created. Send the signup URL securely to the invitee.',
+    data: { invitationId: invitation.id, email: invitation.email, role, signupUrl },
+  });
+});
 
 const multerStorage = multer.memoryStorage();
 const multerFilter = (req, file, cb) => {
@@ -165,4 +275,8 @@ export default {
   getMe,
   uploadUserPhoto,
   deleteMyPhoto,
+  applyForGuide,
+  getGuideApplications,
+  updateUserRole,
+  createRoleInvitation,
 };

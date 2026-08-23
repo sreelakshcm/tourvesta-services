@@ -88,14 +88,30 @@ const isMain =
   process.argv[1].endsWith('server.js');
 
 if (isMain) {
-  const port = process.env.PORT || 8000;
-  const server = app.listen(port, () => {
-    console.log(`Server running on ${port}`);
-  });
+  const startServer = async () => {
+    try {
+      // Do not accept local requests until MongoDB is ready. Otherwise Mongoose
+      // buffers queries and clients receive a misleading buffering timeout.
+      await connectDB();
 
-  process.on('unhandledRejection', (err) => {
-    console.log(err && err.name, err && err.message);
-    console.log('Unhandled Rejection! 💥 Shutting Down...');
-    server.close(() => process.exit(1));
-  });
+      const port = process.env.PORT || 8000;
+      const server = app.listen(port, () => {
+        console.log(`Server running on ${port}`);
+      });
+
+      process.on('unhandledRejection', (err) => {
+        console.log(err && err.name, err && err.message);
+        console.log('Unhandled Rejection! 💥 Shutting Down...');
+        server.close(() => process.exit(1));
+      });
+    } catch (err) {
+      console.error('Unable to start the API because the database connection failed.');
+      if (process.env.NODE_ENV === 'development') {
+        console.error(err);
+      }
+      process.exit(1);
+    }
+  };
+
+  startServer();
 }

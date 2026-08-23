@@ -12,7 +12,7 @@ const authLimiter = rateLimit({
   message: 'Too many authentication attempts. Please try again in 15 minutes.',
 });
 
-router.post('/signup', authLimiter, authController.signUp);
+router.post('/signup', authLimiter, authController.uploadSignupPhoto, authController.signUp);
 router.post('/login', authLimiter, authController.login);
 router.post('/logout', authController.logout);
 router.post('/forgotPassword', authLimiter, authController.forgotPassword);
@@ -26,8 +26,13 @@ router.get('/me', userController.getMe, userController.getUser);
 router.patch('/updateMe', userController.uploadUserPhoto, userController.updateMe);
 router.delete('/deleteMyPhoto', userController.deleteMyPhoto);
 router.delete('/deleteMe', userController.deleteMe);
+router.post('/apply-for-guide', userController.applyForGuide);
 
 router.use(authController.restrictTo('admin'));
+
+router.post('/invitations', userController.createRoleInvitation);
+router.get('/guide-applications', userController.getGuideApplications);
+router.patch('/:id/role', userController.updateUserRole);
 
 router
   .route('/')

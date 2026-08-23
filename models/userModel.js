@@ -26,6 +26,18 @@ const userSchema = new Schema({
     enum: ['user', 'guide', 'lead-guide', 'admin'],
     default: 'user',
   },
+  guideApplicationStatus: {
+    type: String,
+    enum: ['none', 'pending', 'approved', 'rejected'],
+    default: 'none',
+  },
+  guideApplicationMessage: {
+    type: String,
+    trim: true,
+    maxlength: 500,
+  },
+  guideApplicationSubmittedAt: Date,
+  roleChangedAt: Date,
   password: {
     type: String,
     required: [true, 'Please provide a password!'],
