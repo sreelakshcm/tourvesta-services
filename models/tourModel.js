@@ -155,13 +155,17 @@ tourSchema.pre('save', function (next) {
 //   next();
 // });
 
-//QUERY MIDDLEWARE
+// QUERY MIDDLEWARE
+// Guide records are needed only when explicitly requested. Populating them for
+// every list query adds a second database query and can make public tour lists
+// slow enough to exceed a serverless function's execution window.
 tourSchema.pre(/^find/, function (next) {
-  // we populate the guides with the user data from User model
-  this.populate({
-    path: 'guides',
-    select: '-__v -passwordChangedAt',
-  });
+  if (this.getOptions().populateGuides) {
+    this.populate({
+      path: 'guides',
+      select: '-__v -passwordChangedAt',
+    });
+  }
   next();
 });
 

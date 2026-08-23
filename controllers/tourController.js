@@ -17,7 +17,9 @@ const topTours = async (req, res, next) => {
 
 const getAllTours = factory.getAll(Tour);
 const getTour = catchAsync(async (req, res, next) => {
-  const tour = await Tour.findById(req.params.id).populate('reviews');
+  const tour = await Tour.findById(req.params.id)
+    .setOptions({ populateGuides: true })
+    .populate('reviews');
 
   if (!tour) return next(new AppError('No Document found with that ID!', 404));
 
