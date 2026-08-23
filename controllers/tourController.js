@@ -16,7 +16,24 @@ const topTours = async (req, res, next) => {
 };
 
 const getAllTours = factory.getAll(Tour);
-const getTour = factory.getOne(Tour, 'reviews');
+const getTour = catchAsync(async (req, res, next) => {
+  const tour = await Tour.findById(req.params.id).populate('reviews');
+
+  if (!tour) return next(new AppError('No Document found with that ID!', 404));
+
+  const tourData = tour.toObject();
+  if (req.user.role === 'guide' || req.user.role === 'lead-guide') {
+    tourData.reviews = (tourData.reviews || []).map((review) => {
+      delete review.user;
+      return review;
+    });
+  }
+
+  res.status(200).json({
+    status: 'success',
+    data: tourData,
+  });
+});
 const createTour = factory.createOne(Tour);
 const updateTour = factory.updateOne(Tour);
 const deleteTour = factory.deleteOne(Tour);

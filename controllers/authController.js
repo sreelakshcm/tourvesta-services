@@ -2,7 +2,6 @@ import User from '../models/userModel.js';
 import AppError from '../utils/appError.js';
 import catchAsync from '../utils/catchAsync.js';
 import jwt from 'jsonwebtoken';
-import { promisify } from 'util';
 import sendEmail from '../utils/email.js';
 import crypto from 'crypto';
 import bcrypt from 'bcryptjs';
@@ -13,7 +12,7 @@ const signAccessToken = (userDetails) => {
     {
       id: _id,
       email,
-      username: name,
+      name,
       role,
     },
     process.env.JWT_SECRET,
@@ -22,10 +21,10 @@ const signAccessToken = (userDetails) => {
     }
   );
 };
-const signRefreshToken = (email) => {
+const signRefreshToken = (user) => {
   return jwt.sign(
     {
-      email,
+      sub: user._id,
     },
     process.env.REFRESH_TOKEN_SECRET,
     {
@@ -34,24 +33,23 @@ const signRefreshToken = (email) => {
   );
 };
 
-const createSendToken = async (
+const refreshCookieOptions = () => ({
+  httpOnly: true,
+  sameSite: process.env.NODE_ENV === 'production' ? 'none' : 'lax',
+  secure: process.env.NODE_ENV === 'production',
+  maxAge: 24 * 60 * 60 * 1000,
+});
+
+const createSendToken = (
   user,
   statusCode,
   res,
   generateRefreshToken = false
 ) => {
   const accessToken = signAccessToken(user);
-  const cookieOptions = {
-    httpOnly: true, // accessible only by web browser
-    sameSite: 'None', // cross site cookie
-    maxAge: 7 * 24 * 60 * 60 * 1000,
-  };
-
-  if (process.env.NODE_ENV === 'production') cookieOptions.secure = true; // https
-
   if (generateRefreshToken) {
-    const refreshToken = signRefreshToken(user.email);
-    res.cookie('jwt', refreshToken, cookieOptions);
+    const refreshToken = signRefreshToken(user);
+    res.cookie('jwt', refreshToken, refreshCookieOptions());
   }
 
   // Remove password from output
@@ -60,23 +58,21 @@ const createSendToken = async (
   res.status(statusCode).json({
     status: 'success',
     token: accessToken,
-    data: { user },
   });
 };
 
 const signUp = catchAsync(async (req, res, next) => {
-  const { email, password, name, passwordConfirm, passwordChangedAt, role } =
-    req.body;
+  const { email, password, name, passwordConfirm } = req.body;
 
-  if (role === 'admin') return next(new AppError('You are not allowed to add admin roles!', 401));
+  if (!name || !email || !password || !passwordConfirm) {
+    return next(new AppError('Please provide name, email, password and password confirmation.', 400));
+  }
 
   const newUser = await User.create({
     email,
     password,
     name,
     passwordConfirm,
-    role,
-    passwordChangedAt,
   });
 
   createSendToken(newUser, 201, res, true); // Pass true to generate refreshToken
@@ -97,7 +93,6 @@ const login = catchAsync(async (req, res, next) => {
   }
 
   if (!user.active) return next(new AppError('Unauthorized!', 401));
-
   user.password = undefined;
   user.active = undefined;
 
@@ -119,11 +114,17 @@ const protect = catchAsync(async (req, res, next) => {
     return next(new AppError('You are not logged in! Please login', 401));
   }
 
-  // 2. Verification token
-  const decoded = await promisify(jwt.verify)(token, process.env.JWT_SECRET);
+  let decoded;
+  try {
+    decoded = jwt.verify(token, process.env.JWT_SECRET);
+  } catch {
+    return next(
+      new AppError('Invalid or expired token. Please log in again.', 403)
+    );
+  }
 
   // 3. Check if user still exists
-  const currentUser = await User.findById(decoded.id);
+  const currentUser = await User.findById(decoded.id).select('+photoPublicId');
 
   if (!currentUser) {
     return next(new AppError('The User no longer exists', 401));
@@ -228,33 +229,38 @@ const resetPassword = catchAsync(async (req, res, next) => {
   // 3. Update changedPasswordAt property for the user happens in the pre save middleware in model.
 
   // 4. Save user and send back JWT
-  createSendToken(user, 200, res);
+  createSendToken(user, 200, res, true);
 });
 
 const updatePassword = catchAsync(async (req, res, next) => {
+  const { currentPassword, newPassword, newPasswordConfirm } = req.body;
+  if (!currentPassword || !newPassword || !newPasswordConfirm) {
+    return next(new AppError('Please provide your current password and a new password confirmation.', 400));
+  }
+
   // 1. Get user from collection
   const user = await User.findById(req.user.id).select('+password');
 
   // 2. Check if the posted password is correct
-  if (!(await user.correctPassword(req.body.currentPassword, user.password))) {
-    return next(new AppError('Current Password is incorrect', 401));
+  if (!(await user.correctPassword(currentPassword, user.password))) {
+    return next(new AppError('Current Password is incorrect', 400));
   }
 
   // 3. If correct, update password
-  if (await bcrypt.compare(req.body.newPassword, user.password)) {
+  if (await bcrypt.compare(newPassword, user.password)) {
     return next(
       new AppError('New password cannot be same as old password!', 400)
     );
   }
-  if (req.body.newPassword !== req.body.newPasswordConfirm) {
+  if (newPassword !== newPasswordConfirm) {
     return next(new AppError('New Passwords do not match', 400));
   }
-  user.password = req.body.newPassword;
-  user.passwordConfirm = req.body.newPasswordConfirm;
+  user.password = newPassword;
+  user.passwordConfirm = newPasswordConfirm;
   await user.save();
 
   // 4. Log user in and send back JWT
-  createSendToken(user, 200, res);
+  createSendToken(user, 200, res, true);
 });
 
 const refreshToken = catchAsync(async (req, res, next) => {
@@ -265,31 +271,34 @@ const refreshToken = catchAsync(async (req, res, next) => {
   }
   const refreshToken = cookies.jwt;
 
-  const decoded = await promisify(jwt.verify)(
-    refreshToken,
-    process.env.REFRESH_TOKEN_SECRET
-  );
+  let decoded;
+  try {
+    decoded = jwt.verify(refreshToken, process.env.REFRESH_TOKEN_SECRET);
+  } catch {
+    return next(new AppError('Token Expired. Please log in again!', 403));
+  }
 
-  const user = await User.findOne({ email: decoded.email });
+  const user = await User.findById(decoded.sub);
   if (!user) {
     return next(new AppError('Unauthorized! Please login!', 401));
   }
 
+  if (!decoded.sub) {
+    return next(new AppError('Invalid refresh token. Please log in again.', 401));
+  }
+
+  if (user.changedPasswordAfterConfirm(decoded.iat)) {
+    return next(new AppError('Password changed. Please log in again.', 401));
+  }
+
   // Generate new tokens
-  createSendToken(user, 200, res);
+  createSendToken(user, 200, res, true);
 });
 
 const logout = catchAsync(async (req, res, next) => {
   const { cookies } = req;
-  const cookieOptions = {
-    httpOnly: true, // accessible only by web browser
-    sameSite: 'None', // cross site cookie
-  };
-
-  if (process.env.NODE_ENV === 'production') cookieOptions.secure = true; // https
-
   if (!cookies?.jwt) return res.sendStatus(204);
-  res.clearCookie('jwt', cookieOptions);
+  res.clearCookie('jwt', refreshCookieOptions());
   res.status(200).json({ status: 'success', message: 'Logged out!' });
 });
 

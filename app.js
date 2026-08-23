@@ -6,6 +6,7 @@ import { fileURLToPath } from 'url';
 import tourRouter from './routes/tourRoutes.js';
 import userRouter from './routes/userRoutes.js';
 import reviewRouter from './routes/reviewRoutes.js';
+import authRouter from './routes/authRoutes.js';
 import AppError from './utils/appError.js';
 import globalErrorHandler from './controllers/errorController.js';
 import rateLimit from 'express-rate-limit';
@@ -16,6 +17,7 @@ import hpp from 'hpp';
 import cookieParser from 'cookie-parser';
 import { corsOptions } from './config/corsOptions.js';
 import cors from 'cors';
+import { configureCloudinary } from './config/cloudinary.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -28,6 +30,7 @@ app.set('views', path.join(__dirname, 'views'));
 dotenv.config({
   path: './config.env',
 });
+configureCloudinary();
 
 // 1. Global middlewares
 // Serving static files from the public folder
@@ -52,7 +55,7 @@ const limiter = rateLimit({
   handler: (req, res, next, options) => {
     // eslint-disable-next-line no-console
     console.log(
-      `Too Many requests: ${options.message}\t${req.method}\t${req.url}\t${req.headers.origin}`
+      `Too Many requests: ${options.message}\t${req.method}\t${req.url}\t${req.headers.origin}`,
     );
     res.status(options.statusCode).send(options.message);
   },
@@ -85,12 +88,12 @@ app.use(
       'maxGroupSize',
       'ratingsQuantity',
     ],
-  })
+  }),
 );
 
 // test middleware
 app.use((req, res, next) => {
-  // console.log('headers:', req.headers);
+  // console.log('cookies:', req.cookies);
   next();
 });
 
@@ -107,13 +110,14 @@ app.get('/', (req, res) => {
 app.use('/api/v1/users', userRouter);
 app.use('/api/v1/tours', tourRouter);
 app.use('/api/v1/reviews', reviewRouter);
+app.use('/api/v1/auth', authRouter);
 
 app.all('*', (req, res, next) => {
   next(
     new AppError(
       `No routes matched with ${req.originalUrl} on the server!`,
-      404
-    )
+      404,
+    ),
   );
 });
 

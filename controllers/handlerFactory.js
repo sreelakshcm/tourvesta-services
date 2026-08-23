@@ -55,7 +55,7 @@ const getOne = (Model, popOptions) =>
   catchAsync(async (req, res, next) => {
     const { id } = req.params;
     let query = Model.findById(id);
-
+    
     if (popOptions) query.populate(popOptions);
 
     const doc = await query;

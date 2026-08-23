@@ -17,6 +17,10 @@ const userSchema = new Schema({
     validate: [validator.isEmail, 'Please provide a valid email address'],
   },
   photo: String,
+  photoPublicId: {
+    type: String,
+    select: false,
+  },
   role: {
     type: String,
     enum: ['user', 'guide', 'lead-guide', 'admin'],

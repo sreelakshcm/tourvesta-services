@@ -32,6 +32,7 @@ const reviewSchema = new Schema(
   {
     toJSON: { virtuals: true }, // Convert virtual fields to JSON
     toObject: { virtuals: true }, // Convert virtual fields to plain objects
+    versionKey: false,
   }
 );
 
@@ -91,6 +92,15 @@ reviewSchema.post('save', function () {
 // we can only use query middleware for these methods
 reviewSchema.post(/^findOneAnd/, async function (doc) {
   await doc.constructor.calcAverageRatings(doc.tour);
+});
+
+reviewSchema.set('toJSON', {
+  transform: (doc, ret) => {
+    delete ret.__v;
+    ret.id = ret._id;
+    delete ret._id;
+    return ret;
+  },
 });
 
 const Review = model('Review', reviewSchema);

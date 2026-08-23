@@ -1,21 +1,30 @@
 import { Router } from 'express';
 import userController from '../controllers/userController.js';
 import authController from '../controllers/authController.js';
+import rateLimit from 'express-rate-limit';
 
 const router = Router();
+const authLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 10,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: 'Too many authentication attempts. Please try again in 15 minutes.',
+});
 
-router.post('/signup', authController.signUp);
-router.post('/login', authController.login);
+router.post('/signup', authLimiter, authController.signUp);
+router.post('/login', authLimiter, authController.login);
 router.post('/logout', authController.logout);
-router.post('/forgotPassword', authController.forgotPassword);
-router.patch('/resetPassword/:token', authController.resetPassword);
+router.post('/forgotPassword', authLimiter, authController.forgotPassword);
+router.patch('/resetPassword/:token', authLimiter, authController.resetPassword);
 
 //middleware
 router.use(authController.protect); // protects all below routes, only after login we can use below routes
 
 router.patch('/updatePassword', authController.updatePassword);
 router.get('/me', userController.getMe, userController.getUser);
-router.patch('/updateMe', userController.updateMe);
+router.patch('/updateMe', userController.uploadUserPhoto, userController.updateMe);
+router.delete('/deleteMyPhoto', userController.deleteMyPhoto);
 router.delete('/deleteMe', userController.deleteMe);
 
 router.use(authController.restrictTo('admin'));
