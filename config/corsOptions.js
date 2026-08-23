@@ -3,7 +3,7 @@ import { allowedOrigins } from './allowedOrigins.js';
 
 export const corsOptions = {
   origin: (origin, callback) => {
-    if (allowedOrigins.indexOf(origin) !== -1 || !origin) {
+    if (allowedOrigins.includes(origin) || !origin) {
       callback(null, true);
     } else {
       callback(new AppError('Not allowed by CORS', 403));

@@ -25,6 +25,10 @@ async function connectDB() {
     process.env.DATABASE_PASSWORD,
   );
 
+  if (DB_URI.includes('<DATABASE_PASSWORD>')) {
+    throw new Error('DATABASE must include a replaceable <DATABASE_PASSWORD> placeholder.');
+  }
+
   // Buffer commands until the connection is established so the very first
   // invocation does not race against the connect() promise.
   mongoose.set('strictQuery', true);

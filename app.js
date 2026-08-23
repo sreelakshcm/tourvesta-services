@@ -106,6 +106,13 @@ app.get('/', (req, res) => {
   });
 });
 
+app.get('/api/health', (req, res) => {
+  res.status(200).json({
+    status: 'success',
+    environment: process.env.NODE_ENV || 'unknown',
+  });
+});
+
 // API ROUTES
 app.use('/api/v1/users', userRouter);
 app.use('/api/v1/tours', tourRouter);
