@@ -5,6 +5,33 @@ import jwt from 'jsonwebtoken';
 import sendEmail from '../utils/email.js';
 import crypto from 'crypto';
 import bcrypt from 'bcryptjs';
+import multer from 'multer';
+import cloudinary from '../config/cloudinary.js';
+import RoleInvitation from '../models/roleInvitationModel.js';
+
+const signupUpload = multer({
+  storage: multer.memoryStorage(),
+  fileFilter: (req, file, cb) => {
+    if (file.mimetype.startsWith('image/')) return cb(null, true);
+    return cb(new AppError('Please upload an image file.', 400), false);
+  },
+  limits: { fileSize: 5 * 1024 * 1024 },
+});
+
+const uploadSignupPhoto = signupUpload.single('photo');
+
+const uploadProfilePhoto = (file) =>
+  new Promise((resolve, reject) => {
+    const uploadStream = cloudinary.uploader.upload_stream(
+      {
+        folder: 'tourvesta/profile-photos',
+        resource_type: 'image',
+        transformation: [{ width: 500, height: 500, crop: 'fill', gravity: 'face' }],
+      },
+      (error, result) => (error ? reject(error) : resolve(result)),
+    );
+    uploadStream.end(file.buffer);
+  });
 
 const signAccessToken = (userDetails) => {
   const { _id, email, name, role } = userDetails;
@@ -62,18 +89,50 @@ const createSendToken = (
 };
 
 const signUp = catchAsync(async (req, res, next) => {
-  const { email, password, name, passwordConfirm } = req.body;
+  const { email, password, name, passwordConfirm, invitationToken } = req.body;
 
   if (!name || !email || !password || !passwordConfirm) {
     return next(new AppError('Please provide name, email, password and password confirmation.', 400));
   }
 
+  let invitation;
+  if (invitationToken) {
+    const tokenHash = crypto
+      .createHash('sha256')
+      .update(invitationToken)
+      .digest('hex');
+    invitation = await RoleInvitation.findOne({
+      tokenHash,
+      email: email.toLowerCase(),
+      acceptedAt: { $exists: false },
+      expiresAt: { $gt: Date.now() },
+    }).select('+tokenHash');
+
+    if (!invitation) {
+      return next(new AppError('This role invitation is invalid or has expired.', 400));
+    }
+  }
+
+  const profilePhoto = req.file ? await uploadProfilePhoto(req.file) : undefined;
   const newUser = await User.create({
     email,
     password,
     name,
     passwordConfirm,
+    // Public registration always creates a regular user. An invited role is
+    // derived from a server-validated invitation, never a client supplied role.
+    role: invitation?.role || 'user',
+    guideApplicationStatus: invitation ? 'approved' : 'none',
+    ...(profilePhoto && {
+      photo: profilePhoto.secure_url,
+      photoPublicId: profilePhoto.public_id,
+    }),
   });
+
+  if (invitation) {
+    invitation.acceptedAt = new Date();
+    await invitation.save({ validateBeforeSave: false });
+  }
 
   createSendToken(newUser, 201, res, true); // Pass true to generate refreshToken
 });
@@ -304,6 +363,7 @@ const logout = catchAsync(async (req, res, next) => {
 
 export default {
   signUp,
+  uploadSignupPhoto,
   login,
   protect,
   restrictTo,
