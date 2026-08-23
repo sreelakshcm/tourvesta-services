@@ -11,6 +11,7 @@ let cachedConnection = null;
 
 async function connectDB() {
   if (cachedConnection && mongoose.connection.readyState === 1) {
+    console.info('[database] reusing active MongoDB connection');
     return cachedConnection;
   }
 
@@ -32,6 +33,7 @@ async function connectDB() {
   // Buffer commands until the connection is established so the very first
   // invocation does not race against the connect() promise.
   mongoose.set('strictQuery', true);
+  console.info('[database] opening MongoDB connection');
   cachedConnection = mongoose
     .connect(DB_URI, {
       serverSelectionTimeoutMS: 10000,
@@ -40,7 +42,7 @@ async function connectDB() {
     .then(() => mongoose.connection);
 
   await cachedConnection;
-  console.log('DB Connection Successful!');
+  console.info('[database] MongoDB connection established');
   return cachedConnection;
 }
 
@@ -57,10 +59,18 @@ process.on('unhandledRejection', (err) => {
 // Export the Express app as the serverless function entry point.
 // `@vercel/node` will invoke this default export with (req, res).
 export default async function handler(req, res) {
+  const requestId = req.headers['x-vercel-id'] || `${Date.now()}-${Math.random()}`;
+  console.info(`[request:${requestId}] ${req.method} ${req.url}`);
+
   try {
     await connectDB();
   } catch (err) {
-    console.error('DB connection failed:', err);
+    console.error(`[request:${requestId}] database connection failed`, {
+      name: err.name,
+      message: err.message,
+      stack: err.stack,
+      readyState: mongoose.connection.readyState,
+    });
     res.status(500).json({
       status: 'error',
       message: 'Database connection failed',

@@ -35,7 +35,7 @@ const sendErrorDev = (err, res) => {
   });
 };
 
-const sendErrorProd = (err, res) => {
+const sendErrorProd = (err, req, res) => {
   // Operational, trusted error: sendError
   if (err.isOperational) {
     res.status(err.statusCode).json({
@@ -46,7 +46,15 @@ const sendErrorProd = (err, res) => {
     // Programming or other unknown error: don't leak error information
     //1. Log error
     // eslint-disable-next-line no-console
-    console.error('ERROR:', err);
+    console.error('[unhandled-request-error]', {
+      method: req.method,
+      url: req.originalUrl,
+      name: err.name,
+      message: err.message,
+      stack: err.stack,
+      code: err.code,
+      cause: err.cause?.message,
+    });
 
     //2. Send generic error message
     res.status(500).json({
@@ -74,5 +82,5 @@ export default (err, req, res, next) => {
   // environment where NODE_ENV is not explicitly 'development'. Falling
   // through both branches (no `else if`) used to leave the response
   // hanging, which surfaced as a 500 on Vercel.
-  return sendErrorProd(error, res);
+  return sendErrorProd(error, req, res);
 };
