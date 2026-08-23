@@ -24,9 +24,6 @@ const __dirname = path.dirname(__filename);
 
 const app = express();
 
-app.set('view engine', 'pug');
-app.set('views', path.join(__dirname, 'views'));
-
 dotenv.config({
   path: './config.env',
 });
@@ -97,12 +94,11 @@ app.use((req, res, next) => {
   next();
 });
 
-// Routes
-// View routes
+// Service status
 app.get('/', (req, res) => {
-  res.status(200).render('base', {
-    tour: 'Wayanad',
-    user: 'Sree',
+  res.status(200).json({
+    status: 'success',
+    message: 'Tourvesta API is running.',
   });
 });
 
