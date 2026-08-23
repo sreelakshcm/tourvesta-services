@@ -3,14 +3,14 @@
   "name": "tourvestawebsiteservice",
   "builds": [
     {
-      "src": "src/index.ts",
+      "src": "app.js",
       "use": "@vercel/node"
     }
   ],
   "routes": [
     {
       "src": "/(.*)",
-      "dest": "src/index.ts"
+      "dest": "app.js"
     }
   ]
 }
