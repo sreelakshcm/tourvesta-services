@@ -39,7 +39,7 @@ router
 
 router
   .route('/:id')
-  .get(authController.protect,tourController.getTour)
+  .get(tourController.getTour)
   .patch(
     authController.protect,
     authController.restrictTo('admin', 'lead-guide'),

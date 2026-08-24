@@ -24,7 +24,7 @@ const getTour = catchAsync(async (req, res, next) => {
   if (!tour) return next(new AppError('No Document found with that ID!', 404));
 
   const tourData = tour.toObject();
-  if (req.user.role === 'guide' || req.user.role === 'lead-guide') {
+  if (req.user?.role === 'guide' || req.user?.role === 'lead-guide') {
     tourData.reviews = (tourData.reviews || []).map((review) => {
       delete review.user;
       return review;
